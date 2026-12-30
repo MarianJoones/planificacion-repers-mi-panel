@@ -21,6 +21,8 @@ function une(B,L,R){const M={};for(const id of new Set([...Object.keys(R),...Obj
 
 /* Estado del guardado, a la vista */
 let bar=null;const dice=(t,mal)=>{if(bar){bar.t.textContent=t;bar.t.classList.toggle('mal',!!mal)}};
+/* Lo último que ESTA pestaña vio guardado. No se comparte: si otra pestaña está más al día, esta no la pisa */
+let base={},baseF={};
 let R=null,etE='',etF='',est=null,shaE='',arch=[],codigo=null,corre=false,otra=false,tim=0,espera=2500;
 async function traeEstado(){const r=await pide(DATOS+'estado.json',etE?{headers:{'If-None-Match':etE}}:{});if(r.status===304)return false;const j=await r.json();
   const t=j.content?deB64(j.content):j.size?await(await crudo(DATOS+'estado.json?b='+j.sha)).text():'{}';est={cambios:{},...JSON.parse(t)};shaE=j.sha;etE=r.headers.get('etag')||'';return true}
@@ -28,15 +30,15 @@ async function traeLista(){try{const r=await pide(DATOS+'fotos',etF?{headers:{'I
 const nom=f=>[f.id,f.k,f.b.type.replace('/','_')].map(encodeURIComponent).join('~'),mide=f=>f.lejos||f.b.size;
 const ocupa=()=>{const a=document.activeElement;return $('dlg')?.open||!!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.type!=='range')};
 async function guardaEstado(msg){const txt=JSON.stringify(est,null,1),j=await manda(DATOS+'estado.json',await aB64(new Blob([txt])),msg,shaE);shaE=j.content.sha;etE=''}
-async function textos(){for(let i=0;i<4;i++){const nuevo=await traeEstado(),foto=JSON.parse(JSON.stringify(R.C())),b=lee(BASE,{});
+async function textos(){for(let i=0;i<4;i++){const nuevo=await traeEstado(),foto=JSON.parse(JSON.stringify(R.C())),b=base;
     if(!nuevo&&igual(foto,b))return;const m=une(b,foto,est.cambios),trae=!igual(m,foto);
     if(!igual(m,est.cambios)){dice('Guardando…');est.cambios=m;try{await guardaEstado('Cambios del panel')}catch(e){if((e.c===409||e.c===422)&&i<3){etE='';continue}etE='';throw e}}
     if(trae&&ocupa()){etE='';otra=true;return}
-    pone(BASE,m);if(trae){const av=est.aviso,visto=localStorage.getItem('repers-aviso'),antes=foto;R.recibe(une(foto,JSON.parse(JSON.stringify(R.C())),m));
+    base=JSON.parse(JSON.stringify(m));pone(BASE,base);if(trae){const av=est.aviso,visto=localStorage.getItem('repers-aviso'),antes=foto;R.recibe(une(foto,JSON.parse(JSON.stringify(R.C())),m));
       if(av&&av.k!==visto)R.avisa('Desde el chat: '+av.t,()=>{R.recibe(JSON.parse(JSON.stringify(antes)),true);programa(300)})}
     if(est.aviso)localStorage.setItem('repers-aviso',est.aviso.k);return}}
 const grandes=new Set();
-async function imagenes(){await traeLista();const b=lee(FB,{}),L=new Map(R.fotos().map(f=>[f.k,f])),A=new Map(arch.map(a=>[a.k,a])),baja=[];let pinta=false;
+async function imagenes(){await traeLista();const b=baseF,L=new Map(R.fotos().map(f=>[f.k,f])),A=new Map(arch.map(a=>[a.k,a])),baja=[];let pinta=false;
   for(const[k,f]of L){const a=A.get(k),s=mide(f);if(a&&a.s===s){b[k]=s;continue}if(grandes.has(k)||f.lejos&&!a&&b[k]===undefined)continue;
     if(a&&b[k]===s){baja.push(a);continue}
     if(!a&&b[k]===s){await R.quita(k);delete b[k];pone(FB,b);pinta=true;continue}
@@ -84,15 +86,16 @@ function puerta(msg){let p=$('puerta');if(p){p.querySelector('.err').textContent
   p.firstChild.onsubmit=async e=>{e.preventDefault();const b=p.querySelector('button'),er=p.querySelector('.err');llave=i.value.trim();if(!llave)return;b.disabled=true;b.textContent='Abriendo…';er.textContent='';
     try{if(!R)await abre();else await pide(DATOS+'estado.json');localStorage.setItem(LL,llave);p.remove();programa(100)}catch(x){console.warn(x);er.textContent=x.c===401?'Esa llave no sirve. Revisa que la copiaste completa.':x.c===403||x.c===404?'La llave no tiene permiso para abrir «repers-panel-datos».':x.c===0?'No hay conexión a internet.':'No se pudo abrir. Inténtalo de nuevo.'}b.disabled=false;b.textContent='Entrar'}}
 async function sale(){if(!confirm('¿Salir en este aparato? Para volver vas a necesitar tu llave.'))return;await sinc();
-  if(!igual(R.C(),lee(BASE,{}))||R.fotos().some(f=>!f.lejos&&lee(FB,{})[f.k]!==f.b.size))if(!confirm('Hay cambios que todavía no se guardan en línea y se perderían. ¿Salir igual?'))return;
+  if(!igual(R.C(),base)||R.fotos().some(f=>!f.lejos&&baseF[f.k]!==f.b.size))if(!confirm('Hay cambios que todavía no se guardan en línea y se perderían. ¿Salir igual?'))return;
   R=null;for(const k of[LL,BASE,FB,'repers-plan','repers-claude','repers-aviso'])localStorage.removeItem(k);await R0.vacia();location.replace(location.pathname)}
 let R0=null;
 
 /* Abrir */
 async function abre(){const[c,j]=await Promise.all(['cuerpo.html','panel.js'].map(async f=>(await crudo(DATOS+f)).text()));
   const caja=document.createElement('div');caja.innerHTML=c;document.body.prepend(...caja.childNodes);
-  window.NUBE={cambio:()=>{if(!R)return;dice('Guardando…');programa(espera)},publica,img:{},baja:async f=>{let a=arch.find(a=>a.k===f.k);if(!a){etF='';await traeLista();a=arch.find(a=>a.k===f.k)}if(!a)throw new Falla(404);const x={k:f.k,id:f.id,b:new Blob([await(await crudo(DATOS+'fotos/'+encodeURIComponent(a.n))).arrayBuffer()],{type:a.t})};await R0.pone(x);return x}};
+  window.NUBE={cambio:()=>{if(!R)return;pone(BASE,base);pone(FB,baseF);dice('Guardando…');programa(espera)},publica,img:{},baja:async f=>{let a=arch.find(a=>a.k===f.k);if(!a){etF='';await traeLista();a=arch.find(a=>a.k===f.k)}if(!a)throw new Falla(404);const x={k:f.k,id:f.id,b:new Blob([await(await crudo(DATOS+'fotos/'+encodeURIComponent(a.n))).arrayBuffer()],{type:a.t})};await R0.pone(x);return x}};
   const u=URL.createObjectURL(new Blob([j],{type:'text/javascript'}));
+  base=lee(BASE,{});baseF=lee(FB,{});
   await new Promise((ok,mal)=>{window.addEventListener('repers-listo',ok,{once:true});const s=document.createElement('script');s.src=u;s.onerror=mal;document.body.append(s)});URL.revokeObjectURL(u);
   crudo(DATOS+'privadas.json').then(r=>r.json()).then(x=>{Object.assign(window.NUBE.img,x);if(window.repers&&!ocupa())window.repers.pinta()}).catch(console.warn);
   if(PREVIA)return;R=R0=window.repers;
