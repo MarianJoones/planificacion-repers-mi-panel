@@ -58,13 +58,24 @@ function programa(ms){clearTimeout(tim);tim=setTimeout(sinc,ms)}
 
 /* Lo que ve el equipo */
 const suma=async t=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)))].slice(0,12).map(x=>x.toString(16).padStart(2,'0')).join('');
-const huella=()=>suma(JSON.stringify(orden(R.publico()))+R.fotos().filter(f=>!f.b.type.startsWith('video/')).map(f=>f.k+mide(f)).sort());
-async function avisoEquipo(){if(!bar||!est)return;const p=est.publicado?est.publicado!==await huella():Object.keys(R.C()).length>0||R.fotos().length>0;bar.b.textContent=p?'Mostrar cambios al equipo':'El equipo está al día';bar.b.disabled=!p}
-async function publica(){bar.b.disabled=true;bar.b.textContent='Publicando…';try{await sinc();const hu=await huella(),s=await R.sacaPublico(),l=await(await pide(EQUIPO)).json();
+const huella=()=>suma(JSON.stringify(orden(R.publico()))+R.fotos().map(f=>f.k+mide(f)).sort());
+let publicando=false;addEventListener('beforeunload',e=>{if(publicando)e.preventDefault()});
+async function avisoEquipo(){if(!bar||!est||publicando)return;const p=est.publicado?est.publicado!==await huella():Object.keys(R.C()).length>0||R.fotos().length>0;bar.b.textContent=p?'Mostrar cambios al equipo':'El equipo está al día';bar.b.disabled=!p}
+const EXT={'video/mp4':'mp4','video/quicktime':'mov','video/webm':'webm'};
+/* Los videos que subió Marión viajan a la página del equipo como video/p-… ; los que quitó, se quitan */
+async function llevaVideos(){const l=(await(await pide(EQUIPO+'video')).json()),ya=new Map(l.map(a=>[a.name,a])),va={},no=[],usa=new Set(),C=R.publico().contenido,L=C.map(v=>[v,R.suVid(v.id)]).filter(x=>x[1]);let i=0;
+  for(const[v,f]of L){i++;const n='p-'+f.k.replace(/[^\w-]/g,'')+'.'+(EXT[f.b.type]||'mp4'),a=ya.get(n);usa.add(n);
+    if(a&&a.size===mide(f)){va[v.id]='video/'+n;continue}
+    dice(`Llevando video ${i} de ${L.length} al equipo…`);
+    if(mide(f)>TOPE){no.push(v.titulo);continue}
+    try{const x=f.lejos?await window.NUBE.baja(f):f;await manda(EQUIPO+'video/'+n,await aB64(x.b),'Video desde el panel',a?.sha);va[v.id]='video/'+n}catch(e){if([413,422].includes(e.c))no.push(v.titulo);else throw e}}
+  return{va,no,sobran:l.filter(a=>a.name.startsWith('p-')&&!usa.has(a.name))}}
+async function publica(){if(publicando)return;publicando=true;bar.b.disabled=true;bar.b.textContent='Publicando…';try{await sinc();const hu=await huella(),{va,no,sobran}=await llevaVideos(),s=await R.sacaPublico(va),l=await(await pide(EQUIPO)).json();
     await manda(EQUIPO+'datos.js',await aB64(new Blob([s])),'Planificación actualizada desde el panel',l.find(a=>a.name==='datos.js')?.sha);
+    for(const a of sobran)await pide(EQUIPO+'video/'+a.name,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:'Video quitado desde el panel',sha:a.sha})});
     for(let i=0;i<3;i++){etE='';await traeEstado();est.publicado=hu;try{await guardaEstado('Publicado para el equipo');break}catch(e){if(e.c!==409&&e.c!==422)throw e}}
-    R.avisa('Listo. El equipo lo ve en un minuto, más o menos.')}
-  catch(e){console.warn(e);R.avisa(e.c===404||e.c===403?'Tu llave no tiene permiso sobre «planificacion-repers».':'No se pudo publicar. Inténtalo de nuevo.')}avisoEquipo()}
+    dice('Guardado');R.avisa(no.length?'Publicado, menos el video de «'+no.join('», «')+'»: pesa demasiado. Pon su enlace en la ficha.':'Listo. El equipo lo ve en un par de minutos.')}
+  catch(e){console.warn(e);R.avisa(e.c===404||e.c===403?'Tu llave no tiene permiso sobre «planificacion-repers».':'No se pudo publicar. Inténtalo de nuevo.')}publicando=false;avisoEquipo()}
 
 /* Puerta */
 function puerta(msg){let p=$('puerta');if(p){p.querySelector('.err').textContent=msg||'';return}
